@@ -83,12 +83,16 @@ outputs:
           name: Reference(s)
         - field: Value
           name: Value
-        - field: LCSC
-          name: '#LCSC'
+        - field: LCSC#
+          name: 'LCSC#'
         - field: Proveedor
           name: Proveedor
         - field: manf#
           name: manf#
+        - field: manf#_alt
+          name: manf#_alt
+        - field: Proveedor_alt
+          name: Proveedor_alt
  
   - name: 'position'
     comment: "Pick and place file"

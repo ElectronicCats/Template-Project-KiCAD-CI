@@ -45,6 +45,29 @@ Estos archivos deberán ser guardados dentro de la carpeta de [hardware](hardwar
 
   
 
+### Campos de la plantilla (KiBot y Odoo)
+
+Cada símbolo que se monta lleva estos campos. KiBot los pone en la BOM en CSV (`hardware/electroniccats_sch.kibot.yaml`) y el plugin OdooPLM los lee para cotizar y subir la lista a Odoo.
+
+| Campo | Qué lleva |
+|---|---|
+| `LCSC#` | Número de LCSC de la pieza que monta JLCPCB, por ejemplo `C25804`. |
+| `Proveedor` | Proveedor de esa pieza, normalmente `LCSC`. |
+| `manf#` | Número de parte del fabricante de la pieza de LCSC. |
+| `manf#_alt` | Número de parte de la pieza que se compra al distribuidor cuando se monta en casa, si es otra. |
+| `Proveedor_alt` | Distribuidor de esa pieza: `Mouser` o `DigiKey`. |
+
+Usa los nombres tal cual, con `#` y guion bajo. El plugin también acepta `LCSC` y `#LCSC`, pero KiBot solo lee `LCSC#`.
+
+#### Proyecto nuevo desde la plantilla de KiCad
+
+La carpeta [`kicad-template/ElectronicCats`](kicad-template/ElectronicCats) es una plantilla de proyecto de KiCad. Ya trae los campos de arriba como plantillas de campo (Configuración del esquemático, Plantillas de nombres de campo) y dos variables de texto:
+
+- `EC_TEMPLATE_VERSION`: versión de esta plantilla. No la cambies.
+- `EC_PROJECT_TYPE`: `catalogo` para un producto de catálogo, o `empresa` para un proyecto para empresa, que nunca va a la tienda web.
+
+Para usarla, copia la carpeta `ElectronicCats` a tu carpeta de plantillas de KiCad (la ruta está en Preferencias, Configurar rutas, `KICAD_USER_TEMPLATE_DIR`) y crea el proyecto con Archivo, Nuevo proyecto desde plantilla. Guarda el proyecto dentro de `hardware/`.
+
 ### Configuración de automatización
 
 Los workflows de GitHub Actions detectan automáticamente los archivos de KiCAD en el directorio `hardware/`. No es necesario modificar ningún archivo de configuración.
