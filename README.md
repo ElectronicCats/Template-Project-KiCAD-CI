@@ -68,6 +68,32 @@ La carpeta [`kicad-template/ElectronicCats`](kicad-template/ElectronicCats) es u
 
 Para usarla, copia la carpeta `ElectronicCats` a tu carpeta de plantillas de KiCad (la ruta está en Preferencias, Configurar rutas, `KICAD_USER_TEMPLATE_DIR`) y crea el proyecto con Archivo, Nuevo proyecto desde plantilla. Guarda el proyecto dentro de `hardware/`.
 
+#### Revisar un repo contra la plantilla
+
+El script [`scripts/check_kicad_template.py`](scripts/check_kicad_template.py) revisa un repo de hardware antes de usarlo con el plugin OdooPLM y Odoo. Solo necesita Python 3.9 o más nuevo, sin instalar nada, y corre igual en Linux, Windows y macOS.
+
+```bash
+python scripts/check_kicad_template.py <ruta_del_repo>
+python scripts/check_kicad_template.py <ruta_del_repo> --fix --project-type empresa
+python scripts/check_kicad_template.py <ruta_del_repo> --json
+```
+
+Revisa tres cosas, cada una por archivo:
+
+- **KiBot**: que `hardware/electroniccats_sch.kibot.yaml` exista y que la salida `bom_csv` tenga una columna para cada uno de los cinco campos, con el nombre exacto.
+- **Proyectos** (`hardware/**/*.kicad_pro`): que tengan los cinco campos en las plantillas de campo, que `EC_TEMPLATE_VERSION` sea la de esta plantilla (falta o es más vieja: error) y que `EC_PROJECT_TYPE` sea `catalogo` o `empresa`. Si está vacío, el ingeniero debe elegir.
+- **Esquemáticos** del proyecto, incluidas sus hojas: cada símbolo que se monta debe tener `LCSC#` o `manf#` con valor (error si no). Se avisa si usa un nombre alterno como `MPN` o `LCSC`, o si trae `manf#_alt` sin `Proveedor_alt` o al revés. Se omiten los símbolos de alimentación, los `#`, los DNP y los que no van en la BOM.
+
+Con `--fix` el script solo arregla lo estructural:
+
+- agrega o corrige las columnas de `bom_csv` en el yaml de KiBot, sin tocar el resto del archivo;
+- agrega a cada `.kicad_pro` los campos que falten y pone `EC_TEMPLATE_VERSION`;
+- pone `EC_PROJECT_TYPE` solo si pasas `--project-type` y el valor actual no es válido (nunca pisa una elección ya hecha).
+
+Nunca modifica los esquemáticos ni los datos de los componentes: los números de parte faltantes y los nombres alternos de campo solo se reportan, y se corrigen en KiCad o con el plugin. Al terminar imprime qué cambió, y se puede correr otra vez sin que cambie nada más.
+
+Código de salida: `0` si no hay errores (los avisos no cuentan), `1` si hay al menos un error y `2` si la ruta no existe. Con `--json` imprime una lista con `file`, `severity` y `message`.
+
 ### Configuración de automatización
 
 Los workflows de GitHub Actions detectan automáticamente los archivos de KiCAD en el directorio `hardware/`. No es necesario modificar ningún archivo de configuración.
