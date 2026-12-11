@@ -59,6 +59,10 @@ Cada símbolo que se monta lleva estos campos. KiBot los pone en la BOM en CSV (
 
 Usa los nombres tal cual, con `#` y guion bajo. El plugin también acepta `LCSC` y `#LCSC`, pero KiBot solo lee `LCSC#`.
 
+Si una pieza trae `LCSC#`, su `Proveedor` es `LCSC` (o `JLCPCB`, que monta piezas de LCSC). Un distribuidor como Mouser o DigiKey nunca va en `Proveedor`: va en `Proveedor_alt`, con su número de parte en `manf#_alt`.
+
+Los símbolos que no se compran, como `Connector:TestPoint` o un contacto que es solo cobre del PCB (por ejemplo, una tarjeta ISO7816 hecha con la misma placa), no llevan número de parte. En KiCad márcalos con «Excluir de la lista de materiales» en sus propiedades, para que no salgan en la BOM ni en la revisión.
+
 #### Proyecto nuevo desde la plantilla de KiCad
 
 La carpeta [`kicad-template/ElectronicCats`](kicad-template/ElectronicCats) es una plantilla de proyecto de KiCad. Ya trae los campos de arriba como plantillas de campo (Configuración del esquemático, Plantillas de nombres de campo) y dos variables de texto:
@@ -82,7 +86,13 @@ Revisa tres cosas, cada una por archivo:
 
 - **KiBot**: que `hardware/electroniccats_sch.kibot.yaml` exista y que la salida `bom_csv` tenga una columna para cada uno de los cinco campos, con el nombre exacto.
 - **Proyectos** (`hardware/**/*.kicad_pro`): que tengan los cinco campos en las plantillas de campo, que `EC_TEMPLATE_VERSION` sea la de esta plantilla (falta o es más vieja: error) y que `EC_PROJECT_TYPE` sea `catalogo` o `empresa`. Si está vacío, el ingeniero debe elegir.
-- **Esquemáticos** del proyecto, incluidas sus hojas: cada símbolo que se monta debe tener `LCSC#` o `manf#` con valor (error si no). Se avisa si usa un nombre alterno como `MPN` o `LCSC`, o si trae `manf#_alt` sin `Proveedor_alt` o al revés. Se omiten los símbolos de alimentación, los `#`, los DNP y los que no van en la BOM.
+- **Esquemáticos** del proyecto, incluidas sus hojas: cada símbolo que se monta debe tener `LCSC#` o `manf#` con valor (error si no; si el símbolo no se compra, se marca «Excluir de la lista de materiales»). Se avisa:
+  - si usa un nombre alterno como `MPN` o `LCSC`;
+  - si trae `manf#_alt` sin `Proveedor_alt` o al revés;
+  - si trae `LCSC#` sin `Proveedor` (un solo aviso por esquemático, con la lista de referencias);
+  - si trae `LCSC#` con un `Proveedor` que no es `LCSC` ni `JLCPCB` (un aviso por símbolo: el distribuidor va en `Proveedor_alt`).
+
+  Se omiten los símbolos de alimentación, los `#`, los DNP y los que no van en la BOM.
 
 Con `--fix` el script solo arregla lo estructural:
 
@@ -104,6 +114,8 @@ Los workflows buscarán automáticamente:
 - Si no hay coincidencia exacta, usará el primer `.kicad_sch` disponible
 
 **Nota**: Asegúrate de que los archivos de KiCAD estén guardados en la carpeta `hardware/` con sus extensiones correctas (`.kicad_pro`, `.kicad_pcb`, `.kicad_sch`).
+
+**Repos con varias placas:** por ahora la plantilla está pensada para **un proyecto por repo**. Los workflows usan el primer `.kicad_pcb` que encuentran en `hardware/` y un solo `hardware/electroniccats_sch.kibot.yaml`, así que en un repo con varias placas (por ejemplo `hardware/Bombercat2/{mainBoard,emvCard,emvReader}`) el CI solo revisa y fabrica una. El script de revisión sí revisa todos los `.kicad_pro` que haya dentro de `hardware/`.
 
   
 

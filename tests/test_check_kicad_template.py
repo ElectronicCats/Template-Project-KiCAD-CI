@@ -79,7 +79,7 @@ def make_repo(tmp_path, pro=None, kibot=KIBOT_FULL, schematic=None, with_kibot=T
     p = hw / "board" / "board.kicad_pro"
     p.write_text(json.dumps(pro or pro_data(), indent=2) + "\n", encoding="utf-8")
     if schematic is None:
-        schematic = sch(sym("R1", props={"LCSC#": "C25804", "manf#": "X"}))
+        schematic = sch(sym("R1", props={"LCSC#": "C25804", "Proveedor": "LCSC", "manf#": "X"}))
     (hw / "board" / "board.kicad_sch").write_text(schematic, encoding="utf-8")
     return tmp_path
 
@@ -184,7 +184,7 @@ def test_pro_invalid_project_type(tmp_path):
 
 def test_schematic_checks(tmp_path):
     schematic = sch(
-        sym("R1", props={"LCSC#": "C1", "manf#": "A"}),                      # bueno
+        sym("R1", props={"LCSC#": "C1", "Proveedor": "LCSC", "manf#": "A"}),  # bueno
         sym("R2", props={"LCSC": "C2", "MPN": "B"}),                          # alias, sin canónicos
         sym("R3", props={"LCSC#": "-", "manf#": "NULL"}),                     # vacíos
         sym("R4", extra="\t\t(dnp yes)\n"),                                   # DNP
@@ -234,7 +234,7 @@ def test_hierarchical_sheet_is_followed_and_orphans_skipped(tmp_path):
 # ---- salida y códigos ----
 
 def test_exit_code_warnings_only_is_zero(tmp_path, capsys):
-    repo = make_repo(tmp_path, schematic=sch(sym("R1", props={"MPN": "x", "LCSC#": "C"})))
+    repo = make_repo(tmp_path, schematic=sch(sym("R1", props={"MPN": "x", "LCSC#": "C", "Proveedor": "LCSC"})))
     assert run(repo) == 0
     assert "0 errores, 1 avisos" in capsys.readouterr().out
 
@@ -346,3 +346,49 @@ def test_fix_kibot_preserves_crlf(tmp_path):
     ckt.run_fix(repo, TEMPLATE, None)
     raw = (repo / "hardware/electroniccats_sch.kibot.yaml").read_bytes()
     assert raw.count(b"\n") == raw.count(b"\r\n") and b"field: manf#_alt" in raw
+
+
+# ---- Proveedor (revisión de Darcko en el PR #4) ----
+
+def test_lcsc_without_supplier_is_one_warning_per_schematic(tmp_path):
+    schematic = sch(
+        *[sym("C%d" % i, lib="Device:C", props={"LCSC#": "C%d" % i, "manf#": "X"}) for i in range(1, 15)],
+        sym("R1", props={"LCSC#": "C9", "Proveedor": "LCSC", "manf#": "A"}),
+        sym("R2", props={"LCSC#": "C9", "Proveedor": "-", "manf#": "A"}),        # vacío cuenta como sin
+        sym("R3", props={"manf#": "A"}),                                          # sin LCSC#: no aplica
+        sym("R4", props={"LCSC#": "C9"}, extra="\t\t(dnp yes)\n"),               # DNP: no aplica
+    )
+    repo = make_repo(tmp_path, schematic=schematic)
+    warns = [m for m in messages(ckt.run_checks(repo, TEMPLATE), "aviso") if "sin Proveedor" in m]
+    assert len(warns) == 1
+    assert "15 símbolos" in warns[0]
+    assert warns[0].count(",") < 15  # la lista se corta
+    assert "C1, C2" in warns[0] and "R2" not in warns[0].split(":")[0]
+    assert "R1" not in warns[0] and "R3" not in warns[0] and "R4" not in warns[0]
+    assert "y 5 más" in warns[0]
+
+
+def test_lcsc_with_a_distributor_as_supplier_is_a_warning_per_symbol(tmp_path):
+    schematic = sch(
+        sym("U1", props={"LCSC#": "C1", "Proveedor": "Mouser", "manf#": "A"}),
+        sym("U2", props={"LCSC#": "C2", "Proveedor": "lcsc", "manf#": "B"}),     # mayúsculas no importan
+        sym("U3", props={"LCSC#": "C3", "Proveedor": "JLCPCB", "manf#": "C"}),   # JLCPCB monta piezas de LCSC
+        sym("U4", props={"manf#": "D", "Proveedor": "DigiKey"}),                 # sin LCSC#: no aplica
+    )
+    repo = make_repo(tmp_path, schematic=schematic)
+    warns = messages(ckt.run_checks(repo, TEMPLATE), "aviso")
+    supplier = [m for m in warns if "Proveedor_alt" in m and "LCSC#" in m]
+    assert len(supplier) == 1
+    assert supplier[0].startswith("U1") and '"Mouser"' in supplier[0]
+
+
+def test_single_symbol_without_supplier_uses_singular(tmp_path):
+    repo = make_repo(tmp_path, schematic=sch(sym("R1", props={"LCSC#": "C1", "manf#": "A"})))
+    warns = [m for m in messages(ckt.run_checks(repo, TEMPLATE), "aviso") if "sin Proveedor" in m]
+    assert warns == ["LCSC# sin Proveedor en 1 símbolo: R1"]
+
+
+def test_missing_part_number_suggests_excluding_from_bom(tmp_path):
+    repo = make_repo(tmp_path, schematic=sch(sym("TP1", lib="Connector:TestPoint")))
+    errors = messages(ckt.run_checks(repo, TEMPLATE), "error")
+    assert any(m.startswith("TP1") and "Excluir de la lista de materiales" in m for m in errors)

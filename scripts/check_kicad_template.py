@@ -25,6 +25,10 @@ KIBOT_OUTPUT = "bom_csv"
 
 PROJECT_TYPES = ("catalogo", "empresa")
 EMPTY_VALUES = {"", "-", "NULL", "NONE", "N/A", "~"}
+# Valores de Proveedor que corresponden a una pieza con LCSC# (JLCPCB monta piezas de LCSC).
+LCSC_SUPPLIERS = {"LCSC", "JLCPCB"}
+# Cuántas referencias se listan en un aviso agrupado antes de cortar con "y N más".
+MAX_REFS_LISTED = 10
 
 # Alias conocidos, en minúsculas, y el campo de la plantilla al que equivalen.
 ALIASES = {
@@ -378,10 +382,22 @@ def is_empty(value):
     return value is None or value.strip().upper() in EMPTY_VALUES
 
 
+def _natural_key(text):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", text)]
+
+
+def _refs_summary(refs):
+    refs = sorted(refs, key=_natural_key)
+    shown = ", ".join(refs[:MAX_REFS_LISTED])
+    rest = len(refs) - MAX_REFS_LISTED
+    return shown + (" y %d más" % rest if rest > 0 else "")
+
+
 def check_schematic_tree(tree, template):
     """Devuelve lista de issues (severidad, mensaje) para un esquemático."""
     issues = []
     alias_seen = {}
+    without_supplier = []
     fields = template["fields"]
     for sym in schematic_symbols(tree):
         props = {}
@@ -408,17 +424,30 @@ def check_schematic_tree(tree, template):
                 rec[2] += 1
         lcsc, manf = props.get(fields[0]), props.get("manf#")
         if is_empty(lcsc) and is_empty(manf):
-            issues.append((ERROR, "%s (%s): sin LCSC# ni manf#" % (ref, lib_id)))
+            issues.append((ERROR, "%s (%s): sin LCSC# ni manf#; si no se compra (punto de prueba, contacto "
+                                  "de cobre), márcalo «Excluir de la lista de materiales» en KiCad" % (ref, lib_id)))
+        if not is_empty(lcsc):
+            supplier = props.get("Proveedor")
+            if is_empty(supplier):
+                without_supplier.append(ref)
+            elif supplier.strip().upper() not in LCSC_SUPPLIERS:
+                issues.append((WARNING, '%s: tiene LCSC# con Proveedor "%s"; un distribuidor va en '
+                                        "Proveedor_alt, con su número en manf#_alt" % (ref, supplier.strip())))
         has_mpn_alt = not is_empty(props.get("manf#_alt"))
         has_prov_alt = not is_empty(props.get("Proveedor_alt"))
         if has_mpn_alt != has_prov_alt:
             falta = "Proveedor_alt" if has_mpn_alt else "manf#_alt"
             issues.append((WARNING, "%s: tiene %s pero no %s" % (
                 ref, "manf#_alt" if has_mpn_alt else "Proveedor_alt", falta)))
-    issues.sort(key=lambda it: (it[0] != ERROR, [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", it[1])]))
+    issues.sort(key=lambda it: (it[0] != ERROR, _natural_key(it[1])))
     for name, target, count in alias_seen.values():
         issues.append((WARNING, 'usa el campo "%s" en lugar de "%s" en %d símbolo%s' % (
             name, target, count, "" if count == 1 else "s")))
+    if without_supplier:
+        # Agrupado: en un repo viejo pueden ser cientos y un aviso por símbolo taparía lo demás.
+        count = len(without_supplier)
+        issues.append((WARNING, "LCSC# sin Proveedor en %d símbolo%s: %s" % (
+            count, "" if count == 1 else "s", _refs_summary(without_supplier))))
     return issues
 
 
