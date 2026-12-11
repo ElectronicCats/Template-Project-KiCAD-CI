@@ -31,3 +31,7 @@ hardware/**/*.csv
 
 # KiCAD backup directories (any project name)
 **/*-backups/
+
+# Python
+__pycache__/
+*.pyc

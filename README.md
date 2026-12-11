@@ -45,6 +45,65 @@ Estos archivos deberán ser guardados dentro de la carpeta de [hardware](hardwar
 
   
 
+### Campos de la plantilla (KiBot y Odoo)
+
+Cada símbolo que se monta lleva estos campos. KiBot los pone en la BOM en CSV (`hardware/electroniccats_sch.kibot.yaml`) y el plugin OdooPLM los lee para cotizar y subir la lista a Odoo.
+
+| Campo | Qué lleva |
+|---|---|
+| `LCSC#` | Número de LCSC de la pieza que monta JLCPCB, por ejemplo `C25804`. |
+| `Proveedor` | Proveedor de esa pieza, normalmente `LCSC`. |
+| `manf#` | Número de parte del fabricante de la pieza de LCSC. |
+| `manf#_alt` | Número de parte de la pieza que se compra al distribuidor cuando se monta en casa, si es otra. |
+| `Proveedor_alt` | Distribuidor de esa pieza: `Mouser` o `DigiKey`. |
+
+Usa los nombres tal cual, con `#` y guion bajo. El plugin también acepta `LCSC` y `#LCSC`, pero KiBot solo lee `LCSC#`.
+
+Si una pieza trae `LCSC#`, su `Proveedor` es `LCSC` (o `JLCPCB`, que monta piezas de LCSC). Un distribuidor como Mouser o DigiKey nunca va en `Proveedor`: va en `Proveedor_alt`, con su número de parte en `manf#_alt`.
+
+Los símbolos que no se compran, como `Connector:TestPoint` o un contacto que es solo cobre del PCB (por ejemplo, una tarjeta ISO7816 hecha con la misma placa), no llevan número de parte. En KiCad márcalos con «Excluir de la lista de materiales» en sus propiedades, para que no salgan en la BOM ni en la revisión.
+
+#### Proyecto nuevo desde la plantilla de KiCad
+
+La carpeta [`kicad-template/ElectronicCats`](kicad-template/ElectronicCats) es una plantilla de proyecto de KiCad. Ya trae los campos de arriba como plantillas de campo (Configuración del esquemático, Plantillas de nombres de campo) y dos variables de texto:
+
+- `EC_TEMPLATE_VERSION`: versión de esta plantilla. No la cambies.
+- `EC_PROJECT_TYPE`: `catalogo` para un producto de catálogo, o `empresa` para un proyecto para empresa, que nunca va a la tienda web.
+
+Para usarla, copia la carpeta `ElectronicCats` a tu carpeta de plantillas de KiCad (la ruta está en Preferencias, Configurar rutas, `KICAD_USER_TEMPLATE_DIR`) y crea el proyecto con Archivo, Nuevo proyecto desde plantilla. Guarda el proyecto dentro de `hardware/`.
+
+#### Revisar un repo contra la plantilla
+
+El script [`scripts/check_kicad_template.py`](scripts/check_kicad_template.py) revisa un repo de hardware antes de usarlo con el plugin OdooPLM y Odoo. Solo necesita Python 3.9 o más nuevo, sin instalar nada, y corre igual en Linux, Windows y macOS.
+
+```bash
+python scripts/check_kicad_template.py <ruta_del_repo>
+python scripts/check_kicad_template.py <ruta_del_repo> --fix --project-type empresa
+python scripts/check_kicad_template.py <ruta_del_repo> --json
+```
+
+Revisa tres cosas, cada una por archivo:
+
+- **KiBot**: que `hardware/electroniccats_sch.kibot.yaml` exista y que la salida `bom_csv` tenga una columna para cada uno de los cinco campos, con el nombre exacto.
+- **Proyectos** (`hardware/**/*.kicad_pro`): que tengan los cinco campos en las plantillas de campo, que `EC_TEMPLATE_VERSION` sea la de esta plantilla (falta o es más vieja: error) y que `EC_PROJECT_TYPE` sea `catalogo` o `empresa`. Si está vacío, el ingeniero debe elegir.
+- **Esquemáticos** del proyecto, incluidas sus hojas: cada símbolo que se monta debe tener `LCSC#` o `manf#` con valor (error si no; si el símbolo no se compra, se marca «Excluir de la lista de materiales»). Se avisa:
+  - si usa un nombre alterno como `MPN` o `LCSC`;
+  - si trae `manf#_alt` sin `Proveedor_alt` o al revés;
+  - si trae `LCSC#` sin `Proveedor` (un solo aviso por esquemático, con la lista de referencias);
+  - si trae `LCSC#` con un `Proveedor` que no es `LCSC` ni `JLCPCB` (un aviso por símbolo: el distribuidor va en `Proveedor_alt`).
+
+  Se omiten los símbolos de alimentación, los `#`, los DNP y los que no van en la BOM.
+
+Con `--fix` el script solo arregla lo estructural:
+
+- agrega o corrige las columnas de `bom_csv` en el yaml de KiBot, sin tocar el resto del archivo;
+- agrega a cada `.kicad_pro` los campos que falten y pone `EC_TEMPLATE_VERSION`;
+- pone `EC_PROJECT_TYPE` solo si pasas `--project-type` y el valor actual no es válido (nunca pisa una elección ya hecha).
+
+Nunca modifica los esquemáticos ni los datos de los componentes: los números de parte faltantes y los nombres alternos de campo solo se reportan, y se corrigen en KiCad o con el plugin. Al terminar imprime qué cambió, y se puede correr otra vez sin que cambie nada más.
+
+Código de salida: `0` si no hay errores (los avisos no cuentan), `1` si hay al menos un error y `2` si la ruta no existe. Con `--json` imprime una lista con `file`, `severity` y `message`.
+
 ### Configuración de automatización
 
 Los workflows de GitHub Actions detectan automáticamente los archivos de KiCAD en el directorio `hardware/`. No es necesario modificar ningún archivo de configuración.
@@ -55,6 +114,8 @@ Los workflows buscarán automáticamente:
 - Si no hay coincidencia exacta, usará el primer `.kicad_sch` disponible
 
 **Nota**: Asegúrate de que los archivos de KiCAD estén guardados en la carpeta `hardware/` con sus extensiones correctas (`.kicad_pro`, `.kicad_pcb`, `.kicad_sch`).
+
+**Repos con varias placas:** por ahora la plantilla está pensada para **un proyecto por repo**. Los workflows usan el primer `.kicad_pcb` que encuentran en `hardware/` y un solo `hardware/electroniccats_sch.kibot.yaml`, así que en un repo con varias placas (por ejemplo `hardware/Bombercat2/{mainBoard,emvCard,emvReader}`) el CI solo revisa y fabrica una. El script de revisión sí revisa todos los `.kicad_pro` que haya dentro de `hardware/`.
 
   
 
